@@ -65,7 +65,10 @@ const updatingEmployee=async(req, res)=>{
                 new: true,
                 runValidators: true
             }
-        ).select("-dpasswor")
+            //findByIdAndUpdate takes 3 arguments: id, updateData(fields to update), options
+            //new: true returns the updated document.
+            //runValidators: true runs your schema validation during the update.
+        ).select("-password") //exclude the password from the returned document
         res.status(200).json({
             message: "User details updated successfully",
             updatingUser
@@ -77,4 +80,33 @@ const updatingEmployee=async(req, res)=>{
         })
     }
 }
-module.exports={getAllEmployees, getEmployee, updatingEmployee}
+
+//Delete Employee Api
+const deleteEmployee=async(req, res)=>{
+    try{
+        console.log("deleting existed employee")
+        const userId=req.params.id;
+        const deleteByUser=req.user.userId.toString()
+        const fetchedUser=await User.findById(userId)
+        if(!fetchedUser){
+            return res.status(404).json({
+                message: "User not found"
+            })
+        }
+        if(deleteByUser===userId.toString()){
+            return res.status(403).json({
+                message: "you cannot delete yours"
+            })
+        }
+        const deleteUser=await User.findByIdAndDelete(userId).select("-password");
+        res.status(200).json({
+            message: "Employee Deleted Successfully",
+            deletedEmployee: deleteUser
+        })
+    }catch(err){
+        res.status(500).json({
+            message: "Internal server error"
+        })
+    }
+}
+module.exports={getAllEmployees, getEmployee, updatingEmployee, deleteEmployee}
