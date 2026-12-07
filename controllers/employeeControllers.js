@@ -42,7 +42,7 @@ const updatingEmployee=async(req, res)=>{
     try{
         console.log("updating employee")
         const userId=req.params.id;
-        let {name, password}=req.body; //you can't use const here-it doesn't allows reassignment
+        let {name, password, department}=req.body; //you can't use const here-it doesn't allows reassignment
         const fetchedUser=await User.findById(userId);
         if(!fetchedUser){
             return res.status(404).json({
@@ -57,6 +57,13 @@ const updatingEmployee=async(req, res)=>{
         //Hash the password only if new password provided
         if(password){
             updateData.password=await bcrypt.hash(password, 10)
+        }
+        if(department===undefined){
+            return res.status(403).json({
+                message: "department required"
+            })
+        }else{
+            updateData.department=department
         }
         const updatingUser=await User.findByIdAndUpdate(
             userId, 
@@ -113,47 +120,168 @@ const deleteEmployee=async(req, res)=>{
 //Search Employees
 const searchEmployees=async(req, res)=>{
     try{
-        console.log("Searching Employees")
-        const searchParam=req.query.search;
-        if(!searchParam || !searchParam.trim()){
+        let {search, page, limit}=req.query;
+        //page and limit are strings. so before using them we should convert into numbers
+        page=Math.max(parseInt(page) || 1, 1)
+        limit=Math.min(Math.max(parseInt(limit) || 5, 1), 100)
+        //calculate skip
+        const skip=(page-1)*limit;
+
+        //validate search parameter
+        if(!search || !search.trim()){
             return res.status(400).json({
                 message: "Please provide a search value"
             })
         }
-        const fetchingEmployees=await User.find({
+        //calucalate search filter
+        const searchFilter={
             role: "employee",
             $or: [
                 {
                     name: {
-                        $regex: searchParam.trim(),
+                        $regex: search.trim(),
                         $options: "i" //i stands for case-insensitive.
                     }
                 },
                 {
                     email: {
-                        $regex: searchParam.trim(),
+                        $regex: search.trim(),
+                        $options: "i"
+                    }
+                },
+                {
+                    department: {
+                        $regex: search.trim(),
                         $options: "i"
                     }
                 }
-            ],
-            
-        }).select("-password")
-        if(fetchingEmployees.length===0){
+
+            ]
+        }
+        //fetch and count employees
+        const [fetchedEmployees, totalEmployees]=await Promise.all([
+            User.find(searchFilter)
+            .select("-password")
+            .skip(skip)
+            .limit(limit),
+
+            User.countDocuments(searchFilter)
+        ])
+        //calculate total pages
+        const totalPages=Math.ceil(totalEmployees/limit)
+        //chceck whether employees exist 
+        if(fetchedEmployees.length===0){
             return res.status(200).json({
-                message: "No employee found with your search"
+                message: "No employee found with your search",
+                totalEmployees: 0,
+                currentPage: page,
+                totalPages:0,
+                employees: []
             })
         }
         return res.status(200).json({
             message: "Employees found with search parameter",
-            count: fetchingEmployees.length,
-            employees: fetchingEmployees
+            totalEmployees,
+            currentPage: page,
+            totalPages,
+            limit,
+            employees: fetchedEmployees
         })
     }catch(err){
         console.log("Search Employee error: ", err.message)
-        res.status(500).json({            
+        return res.status(500).json({            
             message: "Internal server error"
         })
     }
 }
 
-module.exports={getAllEmployees, getEmployee, updatingEmployee, deleteEmployee, searchEmployees}
+const searchByDepartments=async(req, res)=>{
+    try{
+        console.log("Departments searching")
+        //extracting fields from queryparams
+        let {search, page, limit}=req.query;
+        if(!search || !search.trim){
+            return res.status(403).json({
+                message: "search should not be empty"
+            })
+        }
+        page=Math.min(parseInt(page) || 1, 1);
+        limit=Math.min(Math.max(limit, 5), 100);
+        let skip=(page-1)*limit
+        //search filter
+        const searchFilter={
+            role: "employee",
+            $or: [
+                {
+                    department: {
+                        $regex: search.trim(),
+                        $options: "i"
+                    }
+                }
+            ]
+        }
+        const [fetchDocuments, totalEmployees]=await Promise.all([
+            User.find(search).select("-password").skip(skip).limit(limit),
+            User.countDocuments(search)
+        ])
+        const totalPages=Math.ceil(totalEmployees/page)
+        if(fetchDocuments.length===0){
+            return res.status(200).json({
+                message: "No employees found with your search",
+                totalEmployees: 0,
+                currentPage: page,
+                totalPages: 0,
+                employees: []
+            })
+        }
+        return res.status(200).json({
+            message: "Employees found successfully",
+            totalEmployees,
+            currentPage: page,
+            totalPages, 
+            limit,
+            employees: fetchEmployees
+        })
+    }catch(err){
+        console.log("Searching department error: ", err.message)
+        res.status(500).json({
+            message: "Internal server error"
+        })
+    }
+}
+//employee statistics: totalEmployees, departments, engineering, hr
+const employeeStats=async(req, res)=>{
+    try{
+        console.log("Employee Statistics");
+        const deptList=await User.distinct("department", {
+            role: "employee"
+        })
+        const [totalEmployees, totalDepartments]=await Promise.all([
+            User.countDocuments({role: "employee"}),
+            Promise.resolve(deptList.length)
+        ]);
+        //countDocuments expect a filter object    
+        var deptDoc=[]
+        for(const dept of deptList){
+            const count=await User.countDocuments({
+                department: dept, role: "employee"
+            })
+            deptDoc.push({
+                department: dept,
+                employeeCount: count
+            })
+        }
+        return res.status(200).json({
+            message: "Employee Statistics",
+            totalEmployees,
+            totalDepartments,
+            departments: deptDoc
+        })
+    }catch(err){
+        console.log("Error occured while finding statics", err);
+        return res.status(500).json({
+            message: "Internal server error"
+        })
+    }
+}
+module.exports={getAllEmployees, getEmployee, updatingEmployee, deleteEmployee, searchEmployees, searchByDepartments, employeeStats}

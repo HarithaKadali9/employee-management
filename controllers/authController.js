@@ -3,8 +3,9 @@ const bcrypt=require("bcrypt")
 const jwt=require("jsonwebtoken")
 const registerUser=async(req, res)=>{
     try{
-        const {name, email, password, role}=req.body;
-        if(!name || !email || !password){
+        const {name, email, password, department}=req.body;
+        //removing role to prevent from registering as admin. so its default value will be employee
+        if(!name || !email || !password || !department){
             return res.status(400).json({
                 message: "Please provide the necessary details"
             })
@@ -12,20 +13,23 @@ const registerUser=async(req, res)=>{
         const existingUser=await User.findOne({email}); //asynchronous operation. That's why it is used await here
         if(existingUser){
             return res.status(409).json({
-                message: "User already exists"
+                message: "Email already exists"
             })
         }
         const hashedPassword=await bcrypt.hash(password, 10) //10rounds-means that much security provided
 
         //creating user
         const user=await User.create({
-            name, email, password: hashedPassword, role
+            name, email, password: hashedPassword, department
         })
         res.status(201).json({
             message: "User registered successfully",
             user: {
                 id: user._id,
-                name, email,password: hashedPassword, role: role
+                name: user.name, 
+                email: user.email, 
+                role: user.role,
+                department:user.department
             }
         })
     }catch(err){
@@ -80,7 +84,8 @@ const loginUser=async(req, res)=>{
                 id: existingUser._id,
                 name: existingUser.name,
                 email: existingUser.email,
-                role: existingUser.role
+                role: existingUser.role,
+                department: existingUser.department
             }
         })
     }catch(err){

@@ -20,6 +20,11 @@ const userSchema=new mongoose.Schema({ //Schema: Defines the structure of our us
         type: String,
         enum: ["admin", "employee"],
         default: "employee"
+    },
+    department: {
+        type: String,
+        enum: ["Engineering", "HR", "Finance", "Marketing", "Sales", "Operations"],
+        required: true
     }
 },
 {
