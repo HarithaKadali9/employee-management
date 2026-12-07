@@ -94,6 +94,7 @@ const deleteEmployee=async(req, res)=>{
             })
         }
         if(deleteByUser===userId.toString()){
+            //It makes the comparison explicit and handles cases where one value is a MongoDB ObjectId and the other is a string
             return res.status(403).json({
                 message: "you cannot delete yours"
             })
@@ -109,4 +110,50 @@ const deleteEmployee=async(req, res)=>{
         })
     }
 }
-module.exports={getAllEmployees, getEmployee, updatingEmployee, deleteEmployee}
+//Search Employees
+const searchEmployees=async(req, res)=>{
+    try{
+        console.log("Searching Employees")
+        const searchParam=req.query.search;
+        if(!searchParam || !searchParam.trim()){
+            return res.status(400).json({
+                message: "Please provide a search value"
+            })
+        }
+        const fetchingEmployees=await User.find({
+            role: "employee",
+            $or: [
+                {
+                    name: {
+                        $regex: searchParam.trim(),
+                        $options: "i" //i stands for case-insensitive.
+                    }
+                },
+                {
+                    email: {
+                        $regex: searchParam.trim(),
+                        $options: "i"
+                    }
+                }
+            ],
+            
+        }).select("-password")
+        if(fetchingEmployees.length===0){
+            return res.status(200).json({
+                message: "No employee found with your search"
+            })
+        }
+        return res.status(200).json({
+            message: "Employees found with search parameter",
+            count: fetchingEmployees.length,
+            employees: fetchingEmployees
+        })
+    }catch(err){
+        console.log("Search Employee error: ", err.message)
+        res.status(500).json({            
+            message: "Internal server error"
+        })
+    }
+}
+
+module.exports={getAllEmployees, getEmployee, updatingEmployee, deleteEmployee, searchEmployees}
