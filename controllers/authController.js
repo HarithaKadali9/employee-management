@@ -3,9 +3,9 @@ const bcrypt=require("bcrypt")
 const jwt=require("jsonwebtoken")
 const registerUser=async(req, res)=>{
     try{
-        const {name, email, password, department}=req.body;
+        const {name, email, password, department, salary}=req.body;
         //removing role to prevent from registering as admin. so its default value will be employee
-        if(!name || !email || !password || !department){
+        if(!name || !email || !password || !department || !salary){
             return res.status(400).json({
                 message: "Please provide the necessary details"
             })
@@ -20,7 +20,7 @@ const registerUser=async(req, res)=>{
 
         //creating user
         const user=await User.create({
-            name, email, password: hashedPassword, department
+            name, email, password: hashedPassword, department, salary
         })
         res.status(201).json({
             message: "User registered successfully",
@@ -29,7 +29,8 @@ const registerUser=async(req, res)=>{
                 name: user.name, 
                 email: user.email, 
                 role: user.role,
-                department:user.department
+                department:user.department,
+                salary: user.salary
             }
         })
     }catch(err){

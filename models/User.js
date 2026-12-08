@@ -2,19 +2,16 @@ const mongoose=require("mongoose")
 const userSchema=new mongoose.Schema({ //Schema: Defines the structure of our user document.
     name: {
         type: String,
-        required: true,
         trim: true
     },
     email: {
         type: String,
-        required: true,
         unique: true,
         lowercase: true,
         trim: true
     },
     password: {
         type: String,
-        required: true
     },
     role:{
         type: String,
@@ -24,6 +21,9 @@ const userSchema=new mongoose.Schema({ //Schema: Defines the structure of our us
     department: {
         type: String,
         enum: ["Engineering", "HR", "Finance", "Marketing", "Sales", "Operations"],
+    },
+    salary:{
+        type: Number,
         required: true
     }
 },

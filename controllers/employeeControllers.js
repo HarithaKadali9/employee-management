@@ -42,7 +42,7 @@ const updatingEmployee=async(req, res)=>{
     try{
         console.log("updating employee")
         const userId=req.params.id;
-        let {name, password, department}=req.body; //you can't use const here-it doesn't allows reassignment
+        let {name, password, department, salary}=req.body; //you can't use const here-it doesn't allows reassignment
         const fetchedUser=await User.findById(userId);
         if(!fetchedUser){
             return res.status(404).json({
@@ -58,12 +58,16 @@ const updatingEmployee=async(req, res)=>{
         if(password){
             updateData.password=await bcrypt.hash(password, 10)
         }
-        if(department===undefined){
-            return res.status(403).json({
-                message: "department required"
-            })
-        }else{
+        if(department){
             updateData.department=department
+        }
+        if(salary===undefined){
+            return res.status(403).json({
+                message: "Salary required"
+            })
+        }
+        else{
+            updateData.salary=salary
         }
         const updatingUser=await User.findByIdAndUpdate(
             userId, 
@@ -261,21 +265,57 @@ const employeeStats=async(req, res)=>{
             Promise.resolve(deptList.length)
         ]);
         //countDocuments expect a filter object    
-        var deptDoc=[]
-        for(const dept of deptList){
-            const count=await User.countDocuments({
-                department: dept, role: "employee"
-            })
-            deptDoc.push({
-                department: dept,
-                employeeCount: count
-            })
-        }
+        // var deptDoc=[]
+        // for(const dept of deptList){
+        //     const count=await User.countDocuments({
+        //         department: dept, role: "employee"
+        //     })
+        //     deptDoc.push({
+        //         department: dept,
+        //         employeeCount: count
+        //     })
+        // }
+        const departmentFilter=await User.aggregate([
+            //Each aggregation stage must be an object inside the array.
+            {
+                $match: {
+                    role: "employee",
+                }
+            },
+            {
+                $group: {
+                    _id: "$department", //Without $, MongoDB treats "department" as a literal string.
+                    employeeCount: {
+                        $sum: 1 //$sum: 1 Now MongoDB counts how many documents are present in each group.
+                        //Why 1? Because MongoDB processes each document in that group and adds 1 for every document.
+                    }
+
+                }
+            },
+            {
+                $sort: {
+                    _id: 1 //sorts the departments in ascending order. 1 means ascending and -1 means descending.
+                }
+            },
+            {
+                $project: {
+                    _id: 0, //Don't show the grouping _id.
+                    department: "$_id", //- department: "$_id" →
+                    employeeCount: 1 //Keep the employee count field.
+                }
+            }
+        ]);
+        //Stage	Purpose
+        // $match	Filters only employees
+        // $group	Groups employees by department
+        // $sum: 1	Counts employees in each group
+        // $sort	Sorts departments alphabetically
+        // $project	Renames _id to department
         return res.status(200).json({
             message: "Employee Statistics",
             totalEmployees,
             totalDepartments,
-            departments: deptDoc
+            departments: departmentFilter
         })
     }catch(err){
         console.log("Error occured while finding statics", err);
@@ -284,4 +324,79 @@ const employeeStats=async(req, res)=>{
         })
     }
 }
-module.exports={getAllEmployees, getEmployee, updatingEmployee, deleteEmployee, searchEmployees, searchByDepartments, employeeStats}
+//Return how many members in each departments and their average salary:
+const filterDeptsAvgSalary=async(req, res)=>{
+    console.log("Haritha")
+    try{
+        console.log("Counting average salary in each department")
+        const [totalEmployees, departmentStats]=await Promise.all([
+            User.countDocuments({role: "employee"}),
+            User.aggregate([
+                {
+                    $match: {
+                        role: "employee"
+                    }
+                },
+                {
+                    $group: {
+                        _id: "$department",
+                        totalEmployees: {
+                            $sum: 1
+                        },
+                        averageSalary: {
+                            $ceil: {
+                                $avg: "$salary"//First calculate the average, then round that result upwards.
+                            }
+                        }
+                    }
+                },
+                //If you want to sort by averageSalary, $sort must come after $group, because averageSalary is created during grouping.
+                { //$sort needs a field name and sorting direction.
+                    $sort:{
+                        averageSalary: -1
+                    }
+                },
+                { //it is used to select or remove or rename
+                    $project:{
+                        _id: 0,
+                        department: "$_id",
+                        totalEmployees: 1,
+                        averageSalary: 1
+                    }
+                }
+        ])
+        ])
+        const totalDepartments=departmentStats.length;
+        if(totalEmployees===0){
+            return res.status(200).json({
+                message: "No such employees found",
+                totalEmployees: 0,
+                totalDepartments: 0,
+                departmentStats: "No Employee stats found"
+            })
+        }
+        return res.status(200).json({
+            message: "counted employees in each department along with their average salary",
+            totalEmployees,
+            totalDepartments,
+            DepartmentsStatistics: departmentStats
+
+        })
+    }catch(err){
+        console.log("Error occured: ", err)
+        return res.status(500).json({
+            message: "Internal server error"
+        })
+    }
+}
+// const findSalaryField=async(req, res)=>{
+//     try{
+//         const userId=req.params.id
+//         const userSalary=await User.findById(userId).select("salary")
+//         return res.status(200).json(userSalary)
+//     }catch(err){
+//         console.log("unable to find salary field", err)
+//         return res.status(500).json({"err": err})
+//     }
+// }
+module.exports={getAllEmployees, getEmployee, updatingEmployee, deleteEmployee, searchEmployees, searchByDepartments, employeeStats, filterDeptsAvgSalary}

@@ -1,7 +1,7 @@
 const express=require("express")
 const router=express.Router();
 
-const {getAllEmployees, getEmployee, updatingEmployee, deleteEmployee, searchEmployees, searchByDepartments, employeeStats}=require("../controllers/employeeControllers")
+const {getAllEmployees, getEmployee, updatingEmployee, deleteEmployee, searchEmployees, searchByDepartments, employeeStats, filterDeptsAvgSalary}=require("../controllers/employeeControllers")
 const authMiddleware=require("../middleware/authMiddleware")
 const authorizeRoles=require("../middleware/roleMiddleware")
 
@@ -13,6 +13,8 @@ router.delete("/deleteEmployee/:id", authMiddleware, authorizeRoles("admin"), de
 router.get("/searchEmployees", authMiddleware, authorizeRoles("admin"), searchEmployees)
 router.get("/searchByDepartments", authMiddleware, authorizeRoles("admin"), searchByDepartments)
 router.get("/employeeStats", authMiddleware, authorizeRoles("admin"), employeeStats)
+router.get("/employeeStatsAvgSalary", authMiddleware, authorizeRoles("admin"), filterDeptsAvgSalary)
+// router.get("/findSalaryField/:id",authMiddleware, authorizeRoles("admin"), findSalaryField)
 
 //Yahoo it is working based on roles. if we are not passing employee, then u are not able to access getEmployee. since you are passing roleMiddleware
 console.log("data fetched successfully")
