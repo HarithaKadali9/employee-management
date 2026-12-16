@@ -1,6 +1,8 @@
 const User=require("../models/User")
+const Department=require("../models/Department")
 const bcrypt=require("bcrypt")
-const getAllEmployees=async(req, res)=>{
+const validator=require("validator")
+const getAllEmployees=async(req, res, next)=>{
     try{
         console.log("Retriving all employees")
         const employees=await User.find({role:"employee"}).select("-password")
@@ -10,87 +12,308 @@ const getAllEmployees=async(req, res)=>{
             employees
         })
     }catch(err){
-        res.status(500).json({
-            message: "Internal server error"
-        })
+        return next(err)
     }
 }
-const getEmployee=async(req, res)=>{
+const getEmployee=async(req, res, next)=>{
     try{
         const userId=req.params.id;
         console.log("Retriving single employee")
         const employee=await User.findById(userId); //Route parameter and req.params property must match
         console.log(employee)
         if(!employee){
-            return res.status(404).json({
-                message: "Employee not found"
-            })
+            const err=new Error("Employee not found, this is from controller")
+            err.statusCode=404
+            return next(err);
         }
         res.status(200).json({
             message: "User fetched successfully",
             employee
         })
     }catch(err){
-        res.status(500).json({
-            message: "Internal server error"
-        })
+        return next(err)
     }
 }
-
-//updating employee by admin only
-const updatingEmployee=async(req, res)=>{
+//viewProfile
+const userProfile=async(req, res, next)=>{
     try{
-        console.log("updating employee")
-        const userId=req.params.id;
-        let {name, password, department, salary}=req.body; //you can't use const here-it doesn't allows reassignment
-        const fetchedUser=await User.findById(userId);
-        if(!fetchedUser){
-            return res.status(404).json({
-                message: "User not found"
-            })
+        console.log("User profile", req.user);
+        const userId=req.user.userId;
+        const user = await User.findById(userId)
+            .select("-password")
+            .populate("department");
+
+        if (!user) {
+            const err = new Error("User not found");
+            err.statusCode = 404;
+            return next(err);
         }
-        //create an object containing only fields to update
+        return res.status(200).json({
+            message: "Your profile fetched successfully",
+            user
+        })
+    }catch(err){
+        return next(err)
+    }
+}
+//can be able to update by employee
+const updateUserProfile=async(req, res, next)=>{
+    try{
+        const userId=req.user.userId;
+        const user=await User.findById(userId).select("+password")
+        //what if the user was deleted after token issued
+        if (!user) {
+                const err = new Error("User not found");
+                err.statusCode = 404;
+                return next(err);
+            }
+        const {name, password, phoneNumber}=req.body;
         const updateData={};
         if(name!==undefined){
-            updateData.name=name;
+            if(typeof name!=="string" || !validator.isLength(name.trim(), {min: 3, max:15})){
+                const err=new Error("Please enter a valid name")
+                err.statusCode=400;
+                return next(err)
+            }
+            
+            updateData.name=name.trim()
         }
-        //Hash the password only if new password provided
-        if(password){
+        if(password!==undefined){
+            if(typeof password!=="string" || !validator.isStrongPassword(password, {
+                minLength: 8, 
+                maxLength:15,
+                minUppercase:1,
+                minLowercase: 1,
+                minNumbers: 1,
+                minSymbols: 1
+            })){
+                const err=new Error("Please enter a valid password")
+                err.statusCode=400;
+                return next(err)
+            }            
+            const isSamePassword=await bcrypt.compare(password, user.password)
+            if(isSamePassword){
+                const err=new Error("You cannot use the same password as before")
+                err.statusCode=400;
+                return next(err)
+            }
             updateData.password=await bcrypt.hash(password, 10)
         }
-        if(department){
-            updateData.department=department
+        if(phoneNumber!==undefined){
+            if(typeof phoneNumber!=="string" || !validator.isMobilePhone(phoneNumber, "en-IN")){
+                const err=new Error("Please enter a valid Phone number")
+                err.statusCode=400;
+                return next(err)
+            }
+            updateData.phoneNumber=phoneNumber
         }
-        if(salary===undefined){
-            return res.status(403).json({
-                message: "Salary required"
-            })
+
+        if (Object.keys(updateData).length === 0) {
+            const err = new Error("Please provide at least one valid field to update");
+            err.statusCode = 400;
+            return next(err);
         }
-        else{
-            updateData.salary=salary
+
+        const updateUser=await User.findByIdAndUpdate(userId, updateData, 
+            {
+                new: true,
+                runValidators: true
+            }
+        ).select("-password").populate("department")
+        return res.status(200).json({
+            message: "Your profile updated successfully",
+            updateUser,
+        })
+
+    }catch(err){
+        return next(err)
+    }
+}
+//updating employee by admin only
+
+const updatingEmployee = async (req, res, next) => {
+    try {
+        console.log("Updating employee");
+
+        const userId = req.params.id;
+
+        const {
+            name,
+            password,
+            phoneNumber,
+            location,
+            departmentName,
+            salary
+        } = req.body;
+
+        // Check whether employee exists
+        const fetchedUser = await User.findById(userId);
+
+        if (!fetchedUser) {
+            const err=new Error("User not found")
+            err.statusCode=404;
+            return next(err)
         }
-        const updatingUser=await User.findByIdAndUpdate(
-            userId, 
+
+        // Object containing only fields to update
+        const updateData = {};
+
+        // 1. Name validation
+        if (name !== undefined) {
+            if (
+                typeof name !== "string" ||
+                !validator.isLength(name.trim(), { min: 3, max: 15 })
+            ) {
+                const err=new Error("Name must contain 3 to 15 characters");
+                err.statusCode=400;
+                return next(err)
+            }
+
+            updateData.name = name.trim();
+        }
+
+        // 2. Password validation
+        if (password !== undefined) {
+            if (
+                typeof password !== "string" ||
+                !validator.isStrongPassword(password, {
+                    minLength: 8,
+                    maxLength: 15,
+                    minUppercase: 1,
+                    minLowercase: 1,
+                    minNumbers: 1,
+                    minSymbols: 1
+                })
+            ) {
+                const err=new Error("Password must contain 8 to 15 characters, including uppercase, lowercase, number and symbol");
+                err.statusCode=400;
+                return next(err)
+            }
+
+            updateData.password = await bcrypt.hash(password, 10);
+        }
+
+        // 3. Phone number validation
+        if (phoneNumber !== undefined) {
+            if (
+                typeof phoneNumber !== "string" ||
+                !validator.isMobilePhone(phoneNumber, "en-IN")
+            ) {
+                const err=new Error("Please enter a valid Indian mobile number");
+                err.statusCode=400;
+                return next(err)
+            }
+
+            updateData.phoneNumber = phoneNumber;
+        }
+
+        // 4. Location validation
+        if (location !== undefined) {
+            if (
+                typeof location !== "string" ||
+                !validator.isLength(location.trim(), { min: 3, max: 15 })
+            ) {
+                const err=new Error("Location must contain 3 to 15 characters");
+                err.statusCode=400;
+                return next(err)
+            }
+
+            updateData.location = location.trim();
+        }
+
+        // 5. Department validation
+        if (departmentName !== undefined || location !== undefined) {
+            //check the type first, then trim the value.
+            const departmentLocation =
+                location !== undefined ? location.trim() : fetchedUser.location;
+
+            const departmentNameToFind =
+                departmentName !== undefined ? departmentName.trim() : null;
+
+            if (
+                departmentName !== undefined &&
+                (typeof departmentName !== "string" || !departmentNameToFind)
+            ) {
+                const err=new Error("Please provide a valid department name");
+                err.statusCode=400;
+                return next(err)
+            }
+
+            // If department name is supplied, find the matching department
+            if (departmentName !== undefined) {
+                const department = await Department.findOne({
+                    name: departmentNameToFind,
+                    location: departmentLocation
+                });
+
+                if (!department) {
+                    const err=new Error("Department not found")
+                    err.statusCode=404;
+                    return next(err)
+                }
+
+                updateData.department = department._id;
+            }
+        }
+
+        // 6. Salary validation
+        if (salary !== undefined) {
+            const numericSalary = Number(salary);
+
+            if (
+                salary === "" ||
+                !Number.isFinite(numericSalary) ||
+                numericSalary < 0 ||
+                numericSalary > 10000000
+            ) {
+                const error=new Error("Please enter a valid salary between 0 and 10000000")
+                error.statusCode=400
+                return next(error)
+            }
+
+            updateData.salary = numericSalary;
+        }
+
+        // 7. Check whether any field was provided
+        if (Object.keys(updateData).length === 0) {
+            const err=new Error("Please provide at least one valid field to update");
+                err.statusCode=400;
+                return next(err)
+        }
+
+        // 8. Update employee
+        const updatingUser = await User.findByIdAndUpdate(
+            userId,
             updateData,
             {
                 new: true,
                 runValidators: true
             }
-            //findByIdAndUpdate takes 3 arguments: id, updateData(fields to update), options
-            //new: true returns the updated document.
-            //runValidators: true runs your schema validation during the update.
-        ).select("-password") //exclude the password from the returned document
-        res.status(200).json({
+        )
+        .select("-password")
+        .populate("department");
+
+        return res.status(200).json({
             message: "User details updated successfully",
             updatingUser
-        })
-    }catch(err){
-        console.log("Update employee error: ", err.message)
-        res.status(500).json({
-            message: "Internal Server error"
-        })
+        });
+
+    } catch (err) {
+        console.error("Update employee error:", err);
+
+        // Duplicate key error
+        // if (err.code === 11000) {
+        //     const duplicateField = Object.keys(err.keyPattern || {})[0];
+
+        //     return res.status(409).json({
+        //         message: `${duplicateField || "Field"} already exists`
+        //     });
+        // }
+
+        return next(err)
     }
-}
+};
+
 
 //Delete Employee Api
 const deleteEmployee=async(req, res)=>{
@@ -100,15 +323,16 @@ const deleteEmployee=async(req, res)=>{
         const deleteByUser=req.user.userId.toString()
         const fetchedUser=await User.findById(userId)
         if(!fetchedUser){
-            return res.status(404).json({
-                message: "User not found"
-            })
+            const err=new Error("User not found")
+            err.statusCode=404;
+            return next(err)
         }
         if(deleteByUser===userId.toString()){
             //It makes the comparison explicit and handles cases where one value is a MongoDB ObjectId and the other is a string
-            return res.status(403).json({
-                message: "you cannot delete yours"
-            })
+            const err=new Error("you cannot delete yours")
+            err.statusCode=404;
+            return next(err)
+
         }
         const deleteUser=await User.findByIdAndDelete(userId).select("-password");
         res.status(200).json({
@@ -116,9 +340,7 @@ const deleteEmployee=async(req, res)=>{
             deletedEmployee: deleteUser
         })
     }catch(err){
-        res.status(500).json({
-            message: "Internal server error"
-        })
+        return next(err)
     }
 }
 //Search Employees
@@ -133,9 +355,9 @@ const searchEmployees=async(req, res)=>{
 
         //validate search parameter
         if(!search || !search.trim()){
-            return res.status(400).json({
-                message: "Please provide a search value"
-            })
+            const err=new Error("Please provide a search value")
+            err.statusCode=404;
+            return next(err)
         }
         //calucalate search filter
         const searchFilter={
@@ -193,9 +415,7 @@ const searchEmployees=async(req, res)=>{
         })
     }catch(err){
         console.log("Search Employee error: ", err.message)
-        return res.status(500).json({            
-            message: "Internal server error"
-        })
+        return next(err)
     }
 }
 
@@ -254,7 +474,7 @@ const searchByDepartments=async(req, res)=>{
     }
 }
 //employee statistics: totalEmployees, departments, engineering, hr
-const employeeStats=async(req, res)=>{
+const employeeStats=async(req, res, next)=>{
     try{
         console.log("Employee Statistics");
         const deptList=await User.distinct("department", {
@@ -319,17 +539,15 @@ const employeeStats=async(req, res)=>{
         })
     }catch(err){
         console.log("Error occured while finding statics", err);
-        return res.status(500).json({
-            message: "Internal server error"
-        })
+        return next(err)
     }
 }
 //Return how many members in each departments and their average salary:
-const filterDeptsAvgSalary=async(req, res)=>{
+const filterDeptsAvgSalary=async(req, res, next)=>{
     console.log("Haritha")
     try{
         console.log("Counting average salary in each department")
-        const [totalEmployees, departmentStats]=await Promise.all([
+        const [totalEmployees, departmentStats]=await Promise.all([ //instead of waiting for the first operation to finish before starting the second, Promise.all() executes them concurrently.
             User.countDocuments({role: "employee"}),
             User.aggregate([
                 {
@@ -384,9 +602,7 @@ const filterDeptsAvgSalary=async(req, res)=>{
         })
     }catch(err){
         console.log("Error occured: ", err)
-        return res.status(500).json({
-            message: "Internal server error"
-        })
+        return next(err)
     }
 }
 // const findSalaryField=async(req, res)=>{
@@ -399,4 +615,55 @@ const filterDeptsAvgSalary=async(req, res)=>{
 //         return res.status(500).json({"err": err})
 //     }
 // }
-module.exports={getAllEmployees, getEmployee, updatingEmployee, deleteEmployee, searchEmployees, searchByDepartments, employeeStats, filterDeptsAvgSalary}
+
+//getting department details
+const deptStats=async(req, res, next)=>{
+    try{
+        const [totalEmployees, deptStatistics]=await Promise.all([
+            User.countDocuments({role: "employee"}),
+            User.aggregate([
+                {
+                    $match:{
+                        role: "employee"
+                    },
+                },
+                {
+                    $group:{
+                        _id: "$department",
+                        totalEmployees: {
+                            $sum: 1
+                        }
+                    }
+                },
+                {
+                    $project:{
+                        _id: 0,
+                        totalEmployees: 1
+                    }
+                }
+            ])
+        ])
+        if(totalEmployees==0){
+            const err=new Error("There are no employees in Database")
+            err.statusCode=404;
+            return next(err)
+        }
+       
+        const totalDepartments=deptStatistics.length;
+        if(deptStatistics.length==0){
+            const err=new Error("There are no departments")
+            err.statusCode=404;
+            return next(err)
+        }
+        return res.status(200).json({
+            message: "deptStatistics is caluculated successfully",
+            totalEmployees,
+            totEmpInDept,
+            totalDepartments
+        })
+    }catch(err){
+        console.log("Error occured", err)
+        return next(err)
+    }
+}
+module.exports={userProfile, updateUserProfile, getAllEmployees, getEmployee, updatingEmployee, deleteEmployee, searchEmployees, searchByDepartments, employeeStats, filterDeptsAvgSalary, deptStats}
